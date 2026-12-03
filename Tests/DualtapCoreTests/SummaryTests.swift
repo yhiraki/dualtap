@@ -124,6 +124,54 @@ final class SummaryTests: XCTestCase {
         XCTAssertEqual(try u.update(ask: { _ in "** 要点\n- a" }), .updated(events: 1)) // retried next time
     }
 
+    func testSplitProgressCutsTheSectionOut() {
+        let body = "** 要点\n- a\n** 決まったこと\n- なし\n** この間の要点\n- 予算が決まった（01:10）\n\n- 宿題が出た（02:00）\n** 宿題\n- b"
+        let (sum, pts) = splitProgress(body)
+        XCTAssertEqual(sum, "** 要点\n- a\n** 決まったこと\n- なし\n** 宿題\n- b")
+        XCTAssertEqual(pts, "- 予算が決まった（01:10）\n- 宿題が出た（02:00）")
+        XCTAssertEqual(splitProgress("** 要点\n- a").progress, nil)
+        XCTAssertTrue(buildSummaryPrompt(title: "t", previous: nil, newEvents: []).contains("** この間の要点"))
+    }
+
+    func testProgressAccumulatesUnderKeihaInOrder() throws {
+        let p = dir.appendingPathComponent("m.transcript.jsonl").path
+        try append(p, [line(.mic, 5, "始めます"), line(.sys, 70, "予算は三百万で確定です")])
+        let u = SummaryUpdater(transcriptPath: p, title: "定例")
+        var prompts: [String] = []
+        func answer(_ pts: String) -> (String) throws -> String {
+            { prompts.append($0); return "** 要点\n- 予算\n** 決まったこと\n- 三百万\n** 宿題\n- なし\n** 未決の問い\n- なし\n** この間の要点\n" + pts }
+        }
+        XCTAssertEqual(try u.update(now: t0, ask: answer("- 予算が三百万に決まった（01:10）")), .updated(events: 2))
+        try append(p, [line(.mic, 200, "資料は金曜に送ります")])
+        XCTAssertEqual(try u.update(now: t0.addingTimeInterval(180), ask: answer("- 自分が資料を金曜に送る（03:20）")),
+                       .updated(events: 1))
+
+        XCTAssertFalse(prompts[1].contains("この間の要点\n- 予算")) // the log is not fed back as the summary
+        let org = try String(contentsOfFile: u.orgPath, encoding: .utf8)
+        let summaryPart = org.components(separatedBy: "* 経過\n")[0]
+        XCTAssertFalse(summaryPart.contains("この間の要点"))
+        let log = org.components(separatedBy: "* 経過\n")[1]
+        let first = try XCTUnwrap(log.range(of: "** 00:05〜01:12"))
+        let second = try XCTUnwrap(log.range(of: "** 01:12〜03:22"))
+        XCTAssertLessThan(first.lowerBound, second.lowerBound) // oldest first, newest at the bottom
+        XCTAssertTrue(log.contains("- 予算が三百万に決まった（01:10）") && log.hasSuffix("- 自分が資料を金曜に送る（03:20）\n"))
+        XCTAssertEqual(u.loadState().log.count, 2)
+
+        // a restarted summarizer keeps the log
+        try append(p, [line(.sys, 300, "以上です")])
+        _ = try SummaryUpdater(transcriptPath: p, title: "定例").update(now: t0, ask: answer("- 閉会（05:00）"))
+        XCTAssertEqual(u.loadState().log.map(\.through), [72, 202, 302])
+    }
+
+    func testOldStateWithoutLogStillLoads() throws {
+        let p = dir.appendingPathComponent("o.transcript.jsonl").path
+        let u = SummaryUpdater(transcriptPath: p, title: "x")
+        try #"{"body":"** 要点\n- a","offset":10,"through":4}"#.write(toFile: u.statePath, atomically: true, encoding: .utf8)
+        let st = u.loadState()
+        XCTAssertEqual(st.offset, 10)
+        XCTAssertEqual(st.log, [])
+    }
+
     func testChildEnvironmentDropsAgentSessionVariables() {
         let env = ["PATH": "/bin", "HOME": "/h", "RELAY_AGENT": "a/b", "RELAY_DB": "x", "HERDR_ENV": "1",
                    "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_PID": "1", "ANTHROPIC_API_KEY": "k"]
