@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-03
 ### Added
 - `record --live`: transcribe while recording with the on-device SpeechTranscriber
   (macOS 26+, default locale `ja_JP`, change with `--live-locale`). Mic and system
@@ -69,7 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Core Audio process-tap API, no BlackHole. `record`, `monitor`, `devices`, and
   `menubar` subcommands.
 
-[Unreleased]: https://github.com/yhiraki/dualtap/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/yhiraki/dualtap/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yhiraki/dualtap/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/yhiraki/dualtap/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/yhiraki/dualtap/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/yhiraki/dualtap/compare/v0.1.1...v0.1.2
