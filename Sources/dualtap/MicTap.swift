@@ -5,6 +5,7 @@
 // during recording are detected and the engine is reconfigured to continue.
 import AVFoundation
 import CoreAudio
+import DualtapCore
 
 struct InputDevice {
     let id: AudioDeviceID
@@ -87,6 +88,9 @@ final class MicTap {
     private var selected: InputDevice?
     private var fmt: AVAudioFormat!
     private var observer: NSObjectProtocol?
+    // onBuffer, when set before start(), receives an owned copy of every captured buffer
+    // (used by `record --live`). Called on the tap thread; keep it cheap.
+    var onBuffer: ((AVAudioPCMBuffer) -> Void)?
 
     final class LevelBox { var rms: Double = 0 }
 
@@ -256,8 +260,10 @@ final class MicTap {
         input.installTap(onBus: 0, bufferSize: 4096, format: input.inputFormat(forBus: 0)) { [weak self] buffer, _ in
             guard let self = self else { return }
             self.writeLock.lock()
-            if !self.stopped { try? self.file?.write(from: buffer) }
+            let live = !self.stopped
+            if live { try? self.file?.write(from: buffer) }
             self.writeLock.unlock()
+            if live, let sink = self.onBuffer, let copy = copyPCM(buffer) { sink(copy) }
             if let ch = buffer.floatChannelData {
                 let n = Int(buffer.frameLength)
                 let chs = Int(buffer.format.channelCount)

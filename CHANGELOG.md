@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- `record --live`: transcribe while recording with the on-device SpeechTranscriber
+  (macOS 26+, default locale `ja_JP`, change with `--live-locale`). Mic and system
+  audio are transcribed separately; each finalized utterance is appended to
+  `<output>.transcript.jsonl` as one JSON object with `source` (`mic`/`sys`),
+  `speaker` (`self`/`other`), `start`/`end` seconds, wall-clock `at` and `text`.
+  The terminal meter shows the latest utterances and in-progress text, and
+  `state.json` carries the transcript path so `monitor` shows it too.
 
 ## [0.1.4] - 2026-07-09
 ### Fixed

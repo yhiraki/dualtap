@@ -16,7 +16,7 @@ Good for capturing meetings and interviews, podcast or remote-guest recordings, 
 
 ## Requirements
 
-- macOS 14.4 or newer (system audio uses the Core Audio process-tap API).
+- macOS 14.4 or newer (system audio uses the Core Audio process-tap API). `--live` needs macOS 26 or newer and a build with the macOS 26 SDK.
 - Swift toolchain (Xcode or the Swift command-line tools) to build.
 - `afconvert` — ships with macOS.
 
@@ -49,6 +49,7 @@ dualtap record --exec 'whisper {}'    # run a command on the output once saved
 dualtap record --start-at 14:00       # wait until 14:00, then start recording
 dualtap record --duration 45m         # auto-stop 45 minutes after it starts
 dualtap record --start-at 14:00 --stop-at 15:00   # scheduled meeting capture
+dualtap record --live                 # also transcribe as you go → ./dualtap-<timestamp>.transcript.jsonl
 dualtap monitor                       # live meter for a recording running elsewhere
 dualtap devices                       # list input devices (for --mic-device)
 dualtap menubar                       # menu bar indicator (run in the background)
@@ -73,6 +74,21 @@ While `record` runs in a terminal, it shows a live meter inline. Press `Ctrl+C` 
 | `--start-at TIME` | off | Wait until wall-clock `TIME` (`HH:mm[:ss]`) to start |
 | `--duration DUR` | off | Auto-stop `DUR` after recording starts (alias `--for`) |
 | `--stop-at TIME` | off | Auto-stop at wall-clock `TIME` (`HH:mm[:ss]`) |
+| `--live` | off | Transcribe while recording (macOS 26+); see [Live transcript](#live-transcript) |
+| `--live-locale ID` | `ja_JP` | Speech locale for `--live` (implies `--live`) |
+
+### Live transcript
+
+`--live` runs Apple's on-device SpeechTranscriber on the mic and on system audio separately while recording. Nothing leaves the Mac; the speech model is downloaded once on first use. Each finalized utterance is appended to `<output minus extension>.transcript.jsonl`, one JSON object per line:
+
+```json
+{"at":"2026-12-03T17:16:23+09:00","end":17.921,"kind":"speech","source":"sys","speaker":"other","start":1.061,"text":"…"}
+```
+
+- `source` / `speaker`: `mic` → `self` (you), `sys` → `other` (everyone else in the call; remote speakers are not told apart).
+- `start` / `end`: seconds since the recording started (`started_at` in `state.json`); `at` is the wall-clock time of `start`.
+- Only finalized text is written; in-progress text is shown in the terminal meter only. An utterance is finalized at a pause, so long uninterrupted speech appears in one line after a delay.
+- The file is appended as the meeting goes, so other tools can tail it while recording (`state.json` has its path under `transcript`). The combined audio file is still written on stop.
 
 ## How it works
 

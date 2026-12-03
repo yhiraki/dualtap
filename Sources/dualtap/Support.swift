@@ -30,9 +30,10 @@ struct RecState: Codable {
     var dir: String
     var startedAt: Date
     var stopAt: Date?
+    var transcript: String? = nil // live transcript path (record --live), for monitor and summarizers
 
     enum CodingKeys: String, CodingKey {
-        case title, dir
+        case title, dir, transcript
         case startedAt = "started_at"
         case stopAt = "stop_at"
     }

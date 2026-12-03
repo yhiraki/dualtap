@@ -3,6 +3,7 @@
 import AudioToolbox
 import AVFoundation
 import CoreAudio
+import DualtapCore
 
 final class SysTap {
     private let outURL: URL
@@ -16,6 +17,9 @@ final class SysTap {
     private var levelTimer: DispatchSourceTimer?
     private var cleanedUp = false
     private let cleanupLock = NSLock()
+    // onBuffer, when set before start(), receives an owned copy of every captured buffer
+    // in the tap's own format (used by `record --live`). Called on the IOProc queue.
+    var onBuffer: ((AVAudioPCMBuffer) -> Void)?
 
     final class LevelBox { var rms: Double = 0 }
 
@@ -78,12 +82,18 @@ final class SysTap {
         // 5) read from the aggregate device in an IOProc and write with ExtAudioFileWriteAsync
         let bytesPerFrame = max(asbd.mBytesPerFrame, 1)
         let levelBox = level
+        let sink = onBuffer
+        let pcmFormat = sink == nil ? nil : AVAudioFormat(streamDescription: &asbd)
+        if sink != nil && pcmFormat == nil { logErr("systap: tap format not usable for live transcription") }
         let ioQueue = DispatchQueue(label: "dualtap.systap.io")
         st = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, ioQueue) { (_, inInputData, _, _, _) in
             let abl = inInputData
             let frames = abl.pointee.mBuffers.mDataByteSize / bytesPerFrame
             if frames > 0 {
                 _ = ExtAudioFileWriteAsync(ext, frames, abl)
+                if let sink = sink, let fmt = pcmFormat, let copy = copyPCM(format: fmt, from: abl, frames: frames) {
+                    sink(copy)
+                }
                 if let mData = abl.pointee.mBuffers.mData {
                     let n = Int(abl.pointee.mBuffers.mDataByteSize) / 4 // float32
                     if n > 0 {

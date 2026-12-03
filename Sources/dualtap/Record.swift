@@ -15,6 +15,8 @@ struct RecordOptions {
     var startAt: Date?           // wait until this moment before recording (nil = start now)
     var duration: TimeInterval?  // auto-stop this long after recording starts
     var stopAt: Date?            // auto-stop at this wall-clock moment
+    var live = false             // transcribe while recording → <output>.transcript.jsonl
+    var liveLocale = "ja_JP"     // SpeechTranscriber locale for --live
 }
 
 // Flag is a lock-guarded stop flag set from a signal handler and polled by the meter loop.
@@ -62,43 +64,74 @@ func cmdRecord(_ o: RecordOptions) {
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd_HHmmss"
         return f.string(from: Date())
     }()
+    let ext = o.container.rawValue
+    let output = resolveOutputPath(userOutput: o.output, timestamp: ts, ext: ext,
+                                   cwd: FileManager.default.currentDirectoryPath)
+    let tty = isatty(1) != 0
+
+    // --live: load the speech models before any audio flows so no speech is missed.
+    var live: LiveSession?
+    if o.live {
+        var sources: [TranscriptSource] = []
+        if !o.noMic { sources.append(.mic) }
+        if !o.noSystem { sources.append(.sys) }
+        do {
+            live = try LiveSession.start(sources: sources, path: transcriptPath(forOutput: output),
+                                         locale: Locale(identifier: o.liveLocale)) { line in
+                // The tty meter shows the transcript itself; otherwise stream it to stderr.
+                if !tty { logErr("[\(line.speaker) \(clock(line.start))] \(line.text)") }
+            }
+        } catch {
+            logErr("cannot start live transcription: \(error)")
+            exit(1)
+        }
+        logErr("live: transcript → \(live!.path)")
+    }
+
     let dir = Paths.stagingDir + "/" + ts
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+
+    // Transcript times are seconds from recStart, which is also state.json's started_at.
+    let recStart = Date()
+    live?.begin(at: recStart)
 
     var sys: SysTap?
     var mic: MicTap?
     do {
         if !o.noSystem {
             let s = SysTap(outWav: dir + "/sys.wav")
+            s.onBuffer = live?.sink(.sys)
             try s.start()
             sys = s
         }
         if !o.noMic {
             let m = MicTap(outWav: dir + "/mic.wav", device: o.micDevice)
+            m.onBuffer = live?.sink(.mic)
             try m.start()
             mic = m
         }
     } catch {
         logErr("failed to start: \(error)")
         sys?.stop(); mic?.stop()
+        live?.finish(timeout: 5)
         try? FileManager.default.removeItem(atPath: dir)
         exit(1)
     }
 
-    let recStart = Date()
     var deadline: Date?
     if let dur = o.duration { deadline = recStart.addingTimeInterval(dur) }
     if let sa = o.stopAt { deadline = deadline.map { min($0, sa) } ?? sa }
 
-    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline))
+    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline, transcript: live?.path))
 
     // reached is true when the user interrupts or the auto-stop deadline passes.
     let reached: () -> Bool = { flag.get() || (deadline.map { Date() >= $0 } ?? false) }
 
-    if isatty(1) != 0 {
+    if tty {
         let hdr = deadline == nil ? "record   (Ctrl+C to stop and save)"
                                   : "record   (Ctrl+C to stop; auto-stops at deadline)"
-        runMeter(header: hdr, frameRec: { loadState() }, shouldStop: reached)
+        runMeter(header: hdr, frameRec: { loadState() }, shouldStop: reached,
+                 partials: live.map { l in { l.partials() } })
         print("\u{1b}[?25h")
     } else {
         logErr("recording... send SIGINT/SIGTERM to stop")
@@ -108,14 +141,15 @@ func cmdRecord(_ o: RecordOptions) {
     mic?.stop()
     sys?.stop()
     saveState(nil)
+    if let l = live {
+        l.finish()
+        logErr("live: transcript saved → \(l.path)")
+    }
 
     let hasMic = !o.noMic && FileManager.default.fileExists(atPath: dir + "/mic.wav")
     let hasSys = !o.noSystem && FileManager.default.fileExists(atPath: dir + "/sys.wav")
     waitSettle(dir: dir, hasMic: hasMic, hasSys: hasSys)
 
-    let ext = o.container.rawValue
-    let output = resolveOutputPath(userOutput: o.output, timestamp: ts, ext: ext,
-                                   cwd: FileManager.default.currentDirectoryPath)
     let rate = o.rate ?? 48000
     let opts = CombineOptions(output: output, container: o.container, tracks: o.tracks,
                               rate: rate, hasMic: hasMic, hasSys: hasSys)
@@ -193,4 +227,11 @@ private func waitSettle(dir: String, hasMic: Bool, hasSys: Bool) {
         let sysOk = !hasSys || settled(dir + "/sys.wav")
         if micOk && sysOk { return }
     }
+}
+
+// clock formats seconds as mm:ss (or h:mm:ss past an hour) for transcript display.
+func clock(_ t: Double) -> String {
+    let s = Int(max(0, t))
+    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                     : String(format: "%02d:%02d", s / 60, s % 60)
 }

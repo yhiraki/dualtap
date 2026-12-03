@@ -35,6 +35,9 @@ func usage() {
           --start-at TIME      wait until wall-clock TIME to start (HH:mm[:ss])
           --duration DUR       auto-stop DUR after recording starts (alias --for)
           --stop-at TIME       auto-stop at wall-clock TIME (HH:mm[:ss])
+          --live               transcribe mic (self) and system audio (other) while recording;
+                               finalized utterances → <output>.transcript.jsonl (macOS 26+)
+          --live-locale ID     speech locale for --live (default ja_JP)
     """)
 }
 
@@ -80,6 +83,8 @@ func parseRecord(_ args: [String]) -> RecordOptions {
             guard let d = parseDuration(next(a)) else { logErr("bad --duration (e.g. 30s, 45m, 1h)"); exit(2) }
             o.duration = d
         case "--stop-at": stopAtStr = next(a)
+        case "--live": o.live = true
+        case "--live-locale": o.liveLocale = next(a); o.live = true
         default:
             if a.hasPrefix("-") { logErr("unknown option: \(a)"); exit(2) }
             o.output = a // trailing positional output

@@ -1,5 +1,6 @@
 // Meter.swift — terminal live meter. It watches each <wav>.level file (updated every
 // 0.2s with the current RMS) rather than process liveness, so silence shows up.
+import DualtapCore
 import Foundation
 
 // readLevel reads <wav>.level and returns (RMS, age, valid).
@@ -32,8 +33,44 @@ private func levelLine(_ label: String, _ levelPath: String) -> String {
     return String(format: "  %-4@ [%@] %5.0f dB%@", label as NSString, bar(rms, 30) as NSString, db, tag as NSString)
 }
 
+// terminalColumns is the tty width (80 when unknown).
+private func terminalColumns() -> Int {
+    var w = winsize()
+    if ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0, w.ws_col > 0 { return Int(w.ws_col) }
+    return 80
+}
+
+// fit cuts s to at most `cols` terminal columns (wide CJK characters count as 2),
+// keeping the end so the latest words of a long utterance stay visible.
+private func fit(_ s: String, _ cols: Int) -> String {
+    let flat = s.replacingOccurrences(of: "\n", with: " ")
+    var out: [Character] = []
+    var used = 0
+    for ch in flat.reversed() {
+        let w = ch.unicodeScalars.first.map { $0.value < 0x1100 ? 1 : 2 } ?? 1
+        if used + w > cols - 1 { out.append("…"); break }
+        out.append(ch); used += w
+    }
+    return String(out.reversed())
+}
+
+private func speakerLabel(_ src: TranscriptSource) -> String { src == .mic ? "self " : "other" }
+
+// transcriptLines renders the latest finalized utterances and the in-progress text.
+private func transcriptLines(_ path: String, partials: [(TranscriptSource, String)]) -> String {
+    let cols = max(terminalColumns() - 18, 20)
+    var b = "\n  ── live transcript ──\n"
+    for l in tailTranscript(path: path, max: 8) {
+        b += "  \(clock(l.start)) \(speakerLabel(l.source)) " + fit(l.text, cols) + "\n"
+    }
+    for (src, text) in partials where !text.isEmpty {
+        b += "  \u{1b}[2m  …   \(speakerLabel(src)) " + fit(text, cols) + "\u{1b}[0m\n"
+    }
+    return b
+}
+
 // meterFrame renders one frame; a nil rec shows the idle screen.
-func meterFrame(_ rec: RecState?, header: String) -> String {
+func meterFrame(_ rec: RecState?, header: String, partials: [(TranscriptSource, String)] = []) -> String {
     var b = "\u{1b}[H\u{1b}[2J"
     b += "● dualtap  " + header + "\n"
     b += "────────────────────────────────────────────────────\n"
@@ -48,6 +85,7 @@ func meterFrame(_ rec: RecState?, header: String) -> String {
         b += line + "\n\n"
         b += levelLine("mic", rec.dir + "/mic.wav.level") + "\n"
         b += levelLine("sys", rec.dir + "/sys.wav.level") + "\n"
+        if let t = rec.transcript { b += transcriptLines(t, partials: partials) }
     } else {
         b += "⚪ not recording\n"
     }
@@ -55,10 +93,12 @@ func meterFrame(_ rec: RecState?, header: String) -> String {
 }
 
 // runMeter draws the meter until shouldStop returns true.
-func runMeter(header: String, frameRec: @escaping () -> RecState?, shouldStop: @escaping () -> Bool) {
+func runMeter(header: String, frameRec: @escaping () -> RecState?, shouldStop: @escaping () -> Bool,
+              partials: (() -> [(TranscriptSource, String)])? = nil) {
     print("\u{1b}[?25l", terminator: "") // hide cursor
     while !shouldStop() {
-        FileHandle.standardOutput.write(meterFrame(frameRec(), header: header).data(using: .utf8)!)
+        let frame = meterFrame(frameRec(), header: header, partials: partials?() ?? [])
+        FileHandle.standardOutput.write(frame.data(using: .utf8)!)
         Thread.sleep(forTimeInterval: 0.15)
     }
     print("\u{1b}[?25h", terminator: "") // show cursor
