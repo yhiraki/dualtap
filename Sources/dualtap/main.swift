@@ -3,6 +3,8 @@
 // usage:
 //   dualtap record [options] [output]   record until Ctrl+C, then combine
 //   dualtap monitor                     live meter for an in-progress recording
+//   dualtap summarize [transcript]      keep an org summary of a live transcript (claude -p)
+//   dualtap transcript [transcript]     print a live transcript (for Claude Code questions)
 //   dualtap devices                     list input devices
 //   dualtap menubar                     menu bar recording indicator
 //   dualtap --help | --version
@@ -17,6 +19,8 @@ func usage() {
     usage:
       dualtap record [options] [output]
       dualtap monitor
+      dualtap summarize [options] [transcript.jsonl]
+      dualtap transcript [--since DUR] [--tail N] [transcript.jsonl]
       dualtap devices
       dualtap menubar
 
@@ -38,6 +42,18 @@ func usage() {
           --live               transcribe mic (self) and system audio (other) while recording;
                                finalized utterances → <output>.transcript.jsonl (macOS 26+)
           --live-locale ID     speech locale for --live (default ja_JP)
+
+    summarize options (without a path, follows the running `record --live` and stops with it):
+      -o, --output PATH        org file (default <name>.summary.org next to the transcript)
+          --every DUR          update interval (default 3m)
+          --once               update once and exit
+          --model NAME         model for claude -p (default sonnet; "default" = claude's own)
+          --claude CMD         claude executable (default claude on PATH)
+          --title NAME         meeting title in the summary
+
+    transcript options (without a path, reads the running `record --live`):
+          --since DUR          only the last DUR of the meeting (e.g. 10m)
+          --tail N             only the last N lines
     """)
 }
 
@@ -119,6 +135,8 @@ let argv = Array(CommandLine.arguments.dropFirst())
 switch argv.first {
 case "record": cmdRecord(parseRecord(Array(argv.dropFirst())))
 case "monitor": cmdMonitor()
+case "summarize": cmdSummarize(parseSummarize(Array(argv.dropFirst())))
+case "transcript": cmdTranscript(Array(argv.dropFirst()))
 case "devices": cmdDevices()
 case "menubar": cmdMenubar()
 case "--version", "-v": print(version)

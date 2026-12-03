@@ -51,6 +51,8 @@ dualtap record --duration 45m         # auto-stop 45 minutes after it starts
 dualtap record --start-at 14:00 --stop-at 15:00   # scheduled meeting capture
 dualtap record --live                 # also transcribe as you go → ./dualtap-<timestamp>.transcript.jsonl
 dualtap monitor                       # live meter for a recording running elsewhere
+dualtap summarize                     # keep <name>.summary.org updated with claude -p during record --live
+dualtap transcript --since 10m        # print the live transcript (for questions in Claude Code)
 dualtap devices                       # list input devices (for --mic-device)
 dualtap menubar                       # menu bar indicator (run in the background)
 ```
@@ -89,6 +91,22 @@ While `record` runs in a terminal, it shows a live meter inline. Press `Ctrl+C` 
 - `start` / `end`: seconds since the recording started (`started_at` in `state.json`); `at` is the wall-clock time of `start`.
 - Only finalized text is written; in-progress text is shown in the terminal meter only. An utterance is finalized at a pause, so long uninterrupted speech appears in one line after a delay.
 - The file is appended as the meeting goes, so other tools can tail it while recording (`state.json` has its path under `transcript`). The combined audio file is still written on stop.
+
+### Running summary and questions during a meeting
+
+With `record --live` running, start the summarizer in another terminal:
+
+```sh
+dualtap summarize            # follows the running record --live; stops when it stops
+```
+
+Every 3 minutes (`--every`), it sends the previous summary plus only the utterances finalized since then to `claude -p` (Claude Code's non-interactive mode, model `sonnet` by default) and rewrites `<name>.summary.org` next to the transcript, with four sections: 要点 / 決まったこと / 宿題 / 未決の問い. Nothing is sent when there is nothing new, and a final update runs when the recording ends. Open the file in Emacs with `M-x auto-revert-mode` (or `global-auto-revert-mode`) to watch it update. The summarizer runs `claude` without hooks or session files, with only the Read tool.
+
+To ask questions, use Claude Code in another pane. `dualtap transcript` prints the live transcript as `[mm:ss 自分|相手] text` lines (`--since 10m`, `--tail N`, or a path for a finished meeting). The skill in `contrib/claude-code/skills/dualtap-meeting` tells Claude Code how to use it; install it with:
+
+```sh
+ln -s "$PWD/contrib/claude-code/skills/dualtap-meeting" ~/.claude/skills/dualtap-meeting
+```
 
 ## How it works
 

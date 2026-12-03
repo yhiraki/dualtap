@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `speaker` (`self`/`other`), `start`/`end` seconds, wall-clock `at` and `text`.
   The terminal meter shows the latest utterances and in-progress text, and
   `state.json` carries the transcript path so `monitor` shows it too.
+- `summarize`: keep `<name>.summary.org` (要点 / 決まったこと / 宿題 / 未決の問い)
+  updated every few minutes with `claude -p`, sending only the previous summary
+  and the utterances finalized since; follows the running `record --live` and
+  makes a final update when it stops. `--once`, `--every`, `--model`, `--claude`.
+- `transcript`: print the live transcript as `[mm:ss 自分|相手] text`
+  (`--since`, `--tail`), plus a Claude Code skill (`contrib/claude-code/skills/
+  dualtap-meeting`) for asking questions about the meeting in progress.
+### Changed
+- With `--live`, `state.json` is cleared only after the last utterances are
+  written, so followers (`summarize`) see the complete transcript.
 
 ## [0.1.4] - 2026-07-09
 ### Fixed

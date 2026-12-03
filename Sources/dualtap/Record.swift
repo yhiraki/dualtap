@@ -79,7 +79,7 @@ func cmdRecord(_ o: RecordOptions) {
             live = try LiveSession.start(sources: sources, path: transcriptPath(forOutput: output),
                                          locale: Locale(identifier: o.liveLocale)) { line in
                 // The tty meter shows the transcript itself; otherwise stream it to stderr.
-                if !tty { logErr("[\(line.speaker) \(clock(line.start))] \(line.text)") }
+                if !tty { logErr("[\(line.speaker) \(formatClock(line.start))] \(line.text)") }
             }
         } catch {
             logErr("cannot start live transcription: \(error)")
@@ -140,11 +140,13 @@ func cmdRecord(_ o: RecordOptions) {
 
     mic?.stop()
     sys?.stop()
-    saveState(nil)
     if let l = live {
+        // Finalize before clearing state.json: `summarize` takes the cleared state as the
+        // signal that the transcript is complete.
         l.finish()
         logErr("live: transcript saved → \(l.path)")
     }
+    saveState(nil)
 
     let hasMic = !o.noMic && FileManager.default.fileExists(atPath: dir + "/mic.wav")
     let hasSys = !o.noSystem && FileManager.default.fileExists(atPath: dir + "/sys.wav")
@@ -229,9 +231,3 @@ private func waitSettle(dir: String, hasMic: Bool, hasSys: Bool) {
     }
 }
 
-// clock formats seconds as mm:ss (or h:mm:ss past an hour) for transcript display.
-func clock(_ t: Double) -> String {
-    let s = Int(max(0, t))
-    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-                     : String(format: "%02d:%02d", s / 60, s % 60)
-}

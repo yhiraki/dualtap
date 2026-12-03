@@ -61,7 +61,7 @@ private func transcriptLines(_ path: String, partials: [(TranscriptSource, Strin
     let cols = max(terminalColumns() - 18, 20)
     var b = "\n  ── live transcript ──\n"
     for l in tailTranscript(path: path, max: 8) {
-        b += "  \(clock(l.start)) \(speakerLabel(l.source)) " + fit(l.text, cols) + "\n"
+        b += "  \(formatClock(l.start)) \(speakerLabel(l.source)) " + fit(l.text, cols) + "\n"
     }
     for (src, text) in partials where !text.isEmpty {
         b += "  \u{1b}[2m  …   \(speakerLabel(src)) " + fit(text, cols) + "\u{1b}[0m\n"
