@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the changed screens' images to Claude with each update (at most 8), and
   `transcript` shows them as `[mm:ss 画面]` lines.
 ### Changed
+- Release binaries are built on the `macos-26` runner with the macOS 26 SDK so
+  they include `--live`; the build fails if the SDK is older. A `ci` workflow
+  runs the tests and the universal build on pull requests.
 - With `--live`, `state.json` is cleared only after the last utterances are
   written, so followers (`summarize`) see the complete transcript.
 

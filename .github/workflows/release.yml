@@ -6,9 +6,20 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Use the macOS 26 SDK (record --live needs it)
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --show-sdk-version)
+          if [ "${SDK%%.*}" -lt 26 ]; then
+            X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+            [ -n "$X" ] || { echo "no Xcode 26 on this runner (SDK $SDK)" >&2; exit 1; }
+            sudo xcode-select -s "$X"
+            SDK=$(xcrun --show-sdk-version)
+          fi
+          echo "SDK $SDK"; swift --version
       - name: Stamp version from tag
         run: |
           set -euo pipefail
@@ -20,6 +31,11 @@ jobs:
         run: |
           set -euo pipefail
           BINDIR=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+          # A binary built without the macOS 26 SDK only carries the "--live is not available" stub.
+          if strings "$BINDIR/dualtap" | grep -q "pre-macOS 26 SDK"; then
+            echo "built without SpeechTranscriber support" >&2; exit 1
+          fi
+          lipo -info "$BINDIR/dualtap"
           codesign --force --sign - "$BINDIR/dualtap"
           TARBALL="dualtap-${GITHUB_REF_NAME}-macos-universal.tar.gz"
           tar -czf "$TARBALL" -C "$BINDIR" dualtap
