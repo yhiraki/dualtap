@@ -113,21 +113,15 @@ func cmdSummarize(_ o: SummarizeOptions) {
         let base = (transcript as NSString).lastPathComponent
         title = base.hasSuffix(".transcript.jsonl") ? String(base.dropLast(".transcript.jsonl".count)) : base
     }
+    if follow, let org = loadState()?.summary {
+        logErr("summarize: `record` is already summarizing this meeting → \(org)")
+        logErr("summarize: start record with --no-summary to run summarize separately")
+        return
+    }
     let updater = SummaryUpdater(transcriptPath: transcript, orgPath: o.output.map { ($0 as NSString).expandingTildeInPath },
                                  title: title!)
-    let workDir = (transcript as NSString).deletingLastPathComponent
     logErr("summarize: \(transcript) → \(updater.orgPath) (every \(Int(o.every))s)")
-
-    func tick() {
-        do {
-            switch try updater.update(ask: { try runClaude(o, prompt: $0, workDir: workDir) }) {
-            case .noNewUtterances: break
-            case .updated(let n): logErr("summarize: updated with \(n) new line(s)")
-            }
-        } catch {
-            logErr("summarize: update failed (will retry): \(error)")
-        }
-    }
+    let tick = summaryTick(updater, o)
 
     if o.once { tick(); return }
 
@@ -148,6 +142,63 @@ func cmdSummarize(_ o: SummarizeOptions) {
         Thread.sleep(forTimeInterval: 0.5)
     }
     logErr("summarize: done → \(updater.orgPath)")
+}
+
+// summaryTick returns one update step that logs instead of throwing (a failed update is
+// retried with the same lines next time).
+func summaryTick(_ updater: SummaryUpdater, _ o: SummarizeOptions) -> () -> Void {
+    let workDir = (updater.transcriptPath as NSString).deletingLastPathComponent
+    return {
+        do {
+            switch try updater.update(ask: { try runClaude(o, prompt: $0, workDir: workDir) }) {
+            case .noNewUtterances: break
+            case .updated(let n): logErr("summarize: updated with \(n) new line(s) → \(updater.orgPath)")
+            }
+        } catch {
+            logErr("summarize: update failed (will retry): \(error)")
+        }
+    }
+}
+
+// SummaryLoop runs the summarizer inside `record --live` on its own thread, so the summary
+// grows during the meeting without a second terminal. finish() makes the last update after
+// the transcript is complete and waits for it.
+final class SummaryLoop {
+    let updater: SummaryUpdater
+    private let options: SummarizeOptions
+    private let stopFlag = Flag()
+    private let done = DispatchSemaphore(value: 0)
+
+    init(transcript: String, title: String, options: SummarizeOptions) {
+        updater = SummaryUpdater(transcriptPath: transcript, title: title)
+        self.options = options
+    }
+
+    func start() {
+        let tick = summaryTick(updater, options)
+        let every = options.every, stop = stopFlag, done = done
+        let t = Thread {
+            var nextAt = Date().addingTimeInterval(every)
+            while !stop.get() {
+                if Date() >= nextAt {
+                    tick()
+                    nextAt = Date().addingTimeInterval(every)
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+            done.signal()
+        }
+        t.name = "dualtap.summary"
+        t.start()
+    }
+
+    // finish stops the timer (waiting for an update in flight) and runs the final update.
+    func finish() {
+        stopFlag.set()
+        done.wait()
+        logErr("summarize: final update…")
+        summaryTick(updater, options)()
+    }
 }
 
 // cmdTranscript prints the transcript as "[mm:ss 自分|相手] text" lines.

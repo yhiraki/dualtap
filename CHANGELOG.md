@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   updated every few minutes with `claude -p`, sending only the previous summary
   and the utterances finalized since; follows the running `record --live` and
   makes a final update when it stops. `--once`, `--every`, `--model`, `--claude`.
+- `record --live` keeps the running summary itself (`--no-summary` to turn off,
+  `--summary-every` for the interval). The summary file now also has a 経過 section
+  that grows with each update's points (topics, decisions, tasks with meeting
+  times), so it shows when things were decided.
 - `transcript`: print the live transcript as `[mm:ss 自分|相手] text`
   (`--since`, `--tail`), plus a Claude Code skill (`contrib/claude-code/skills/
   dualtap-meeting`) for asking questions about the meeting in progress.

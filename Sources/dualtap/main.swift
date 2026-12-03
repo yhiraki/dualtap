@@ -49,7 +49,13 @@ func usage() {
           --screen-app NAME    window to shoot: app name, bundle id or title (implies --screen)
           --screen-full        shoot the whole main display instead (implies --screen)
           --screen-every DUR   capture interval (default 3s)
+          --no-summary         with --live: don't summarize (by default --live keeps
+                               <output>.summary.org up to date with claude -p every 3m:
+                               a rewritten summary plus a growing 経過 of each update's points)
+          --summary-every DUR  summary update interval (default 3m)
 
+    summarize: the same summary as `record --live` makes by itself, for a recording started
+    with --no-summary or for a finished transcript.
     summarize options (without a path, follows the running `record --live` and stops with it):
       -o, --output PATH        org file (default <name>.summary.org next to the transcript)
           --every DUR          update interval (default 3m)
@@ -118,6 +124,10 @@ func parseRecord(_ args: [String]) -> RecordOptions {
         case "--screen-every":
             guard let d = parseDuration(next(a)), d >= 1 else { logErr("bad --screen-every (e.g. 3s)"); exit(2) }
             o.screenEvery = d; o.screen = true; o.live = true
+        case "--no-summary": o.summary = false
+        case "--summary-every":
+            guard let d = parseDuration(next(a)), d >= 10 else { logErr("bad --summary-every (e.g. 3m; at least 10s)"); exit(2) }
+            o.summaryEvery = d
         default:
             if a.hasPrefix("-") { logErr("unknown option: \(a)"); exit(2) }
             o.output = a // trailing positional output

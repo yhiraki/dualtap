@@ -21,6 +21,8 @@ struct RecordOptions {
     var screenApp: String?       // window to shoot (app name / bundle id / title); nil = auto
     var screenFull = false       // shoot the whole main display instead of a window
     var screenEvery: TimeInterval = 3
+    var summary = true           // with --live: keep <output>.summary.org growing (claude -p)
+    var summaryEvery: TimeInterval = 180
 }
 
 // Flag is a lock-guarded stop flag set from a signal handler and polled by the meter loop.
@@ -129,11 +131,30 @@ func cmdRecord(_ o: RecordOptions) {
         do { try st.start(); screen = st } catch { logErr("screen: cannot start: \(error)") }
     }
 
+    // --live also summarizes by default: the org summary is rewritten and its 経過 grows
+    // every few minutes, without a separate `dualtap summarize`.
+    var summary: SummaryLoop?
+    if o.summary, let l = live {
+        var so = SummarizeOptions()
+        so.every = o.summaryEvery
+        if findExecutable(so.claude) == nil {
+            logErr("summary: `claude` not found on PATH; recording without a summary (--no-summary hides this)")
+        } else {
+            let title = o.title == "recording" ? (l.path as NSString).lastPathComponent
+                .replacingOccurrences(of: ".transcript.jsonl", with: "") : o.title
+            let s = SummaryLoop(transcript: l.path, title: title, options: so)
+            s.start()
+            summary = s
+            logErr("summary: every \(Int(o.summaryEvery))s → \(s.updater.orgPath)")
+        }
+    }
+
     var deadline: Date?
     if let dur = o.duration { deadline = recStart.addingTimeInterval(dur) }
     if let sa = o.stopAt { deadline = deadline.map { min($0, sa) } ?? sa }
 
-    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline, transcript: live?.path))
+    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline, transcript: live?.path,
+                       summary: summary?.updater.orgPath))
 
     // reached is true when the user interrupts or the auto-stop deadline passes.
     let reached: () -> Bool = { flag.get() || (deadline.map { Date() >= $0 } ?? false) }
@@ -159,6 +180,10 @@ func cmdRecord(_ o: RecordOptions) {
         logErr("live: transcript saved → \(l.path)")
     }
     saveState(nil)
+    if let s = summary {
+        s.finish() // the whole transcript is written now
+        logErr("summary: saved → \(s.updater.orgPath)")
+    }
 
     let hasMic = !o.noMic && FileManager.default.fileExists(atPath: dir + "/mic.wav")
     let hasSys = !o.noSystem && FileManager.default.fileExists(atPath: dir + "/sys.wav")

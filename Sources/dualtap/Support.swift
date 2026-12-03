@@ -31,9 +31,10 @@ struct RecState: Codable {
     var startedAt: Date
     var stopAt: Date?
     var transcript: String? = nil // live transcript path (record --live), for monitor and summarizers
+    var summary: String? = nil    // org summary that record itself keeps up to date (nil = none)
 
     enum CodingKeys: String, CodingKey {
-        case title, dir, transcript
+        case title, dir, transcript, summary
         case startedAt = "started_at"
         case stopAt = "stop_at"
     }
@@ -73,4 +74,15 @@ func runAfconvert(_ args: [String]) throws {
     if p.terminationStatus != 0 {
         throw DTError.afconvert(args, String(data: out, encoding: .utf8) ?? "")
     }
+}
+
+// findExecutable resolves a command name on $PATH (or checks a path), for optional helpers.
+func findExecutable(_ name: String) -> String? {
+    let fm = FileManager.default
+    if name.contains("/") { return fm.isExecutableFile(atPath: name) ? name : nil }
+    for dir in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
+        let p = "\(dir)/\(name)"
+        if fm.isExecutableFile(atPath: p) { return p }
+    }
+    return nil
 }

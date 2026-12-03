@@ -5,7 +5,7 @@ description: Answer questions about the meeting that is being recorded right now
 
 # Questions during a live meeting (dualtap)
 
-`dualtap record --live` appends every finalized utterance to `<name>.transcript.jsonl` while the meeting runs, and `dualtap summarize` (if started) keeps `<name>.summary.org` up to date. Answer from those files; never guess what was said.
+`dualtap record --live` appends every finalized utterance to `<name>.transcript.jsonl` while the meeting runs, and keeps `<name>.summary.org` up to date (unless started with `--no-summary`). Answer from those files; never guess what was said.
 
 If the session was started with `dualtap claude`, new lines already arrive with each user message as `[dualtap: 会議の文字起こし …]`; read the file only for earlier parts.
 
@@ -16,7 +16,7 @@ If the session was started with `dualtap claude`, new lines already arrive with 
    - `dualtap transcript` — the whole meeting so far
    - `dualtap transcript <path>.transcript.jsonl` — a finished meeting, or when no recording is running
    Output lines look like `[12:34 相手] …`: elapsed time since the recording started, then the speaker.
-2. If the running summary exists next to the transcript (`<name>.summary.org`), read it for the big picture, but quote the transcript for specifics.
+2. If the running summary exists next to the transcript (`<name>.summary.org`), read it for the big picture, but quote the transcript for specifics. Its `* 要約` part is the meeting so far; its `* 経過` part lists, per update interval (`** 00:05〜03:02`), what came up then — use it for "when was X decided" questions.
 
 ## Shared screens
 

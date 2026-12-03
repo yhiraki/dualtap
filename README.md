@@ -50,9 +50,10 @@ dualtap record --start-at 14:00       # wait until 14:00, then start recording
 dualtap record --duration 45m         # auto-stop 45 minutes after it starts
 dualtap record --start-at 14:00 --stop-at 15:00   # scheduled meeting capture
 dualtap record --live                 # also transcribe as you go → ./dualtap-<timestamp>.transcript.jsonl
+                                      #   and keep a growing summary in ….summary.org (claude -p)
 dualtap record --screen               # …and keep changed meeting-window frames + OCR in the transcript
 dualtap monitor                       # live meter for a recording running elsewhere
-dualtap summarize                     # keep <name>.summary.org updated with claude -p during record --live
+dualtap summarize                     # the same summary for record --live --no-summary or a finished transcript
 dualtap transcript --since 10m        # print the live transcript (for questions in Claude Code)
 dualtap claude                        # Claude Code that receives the live transcript with every message
 dualtap devices                       # list input devices (for --mic-device)
@@ -110,16 +111,26 @@ The terminal needs the Screen Recording permission; if it is missing, dualtap sa
 | `--screen-app NAME` | auto | Window to capture: app name, bundle id or title |
 | `--screen-full` | off | Capture the whole main display instead |
 | `--screen-every DUR` | `3s` | Capture interval |
+| `--no-summary` | | With `--live`: don't keep the running summary (see below) |
+| `--summary-every DUR` | `3m` | Running summary update interval |
 
 ### Running summary and questions during a meeting
 
-With `record --live` running, start the summarizer in another terminal:
+`record --live` keeps a running summary by itself — no second terminal. Every 3 minutes (`--summary-every`) it sends the previous summary plus only the utterances finalized since then to `claude -p` (Claude Code's non-interactive mode, model `sonnet`) and writes `<name>.summary.org` next to the transcript:
 
-```sh
-dualtap summarize            # follows the running record --live; stops when it stops
+```org
+* 要約（14:21:07 更新、経過 21:03 までの発言）
+** 要点 / ** 決まったこと / ** 宿題 / ** 未決の問い    ← rewritten every update
+* 経過
+** 00:05〜03:02（14:03:10 更新）                      ← one entry per update, appended
+- リリース日を 1/27 に一週間ずらすことで合意した（02:40）
+** 03:02〜06:10（14:06:12 更新）
+- …
 ```
 
-Every 3 minutes (`--every`), it sends the previous summary plus only the utterances finalized since then to `claude -p` (Claude Code's non-interactive mode, model `sonnet` by default) and rewrites `<name>.summary.org` next to the transcript, with four sections: 要点 / 決まったこと / 宿題 / 未決の問い. Nothing is sent when there is nothing new, and a final update runs when the recording ends. Open the file in Emacs with `M-x auto-revert-mode` (or `global-auto-revert-mode`) to watch it update. The summarizer runs `claude` without hooks or session files, with only the Read tool.
+The 要約 part is the whole meeting so far and is rewritten each time; the 経過 part grows downward with what each interval added (topics, decisions, tasks, with the meeting time of the utterance), so you can see when things were decided. Nothing is sent when there is nothing new, and a final update runs after the recording stops. Open the file in Emacs with `M-x auto-revert-mode` (or `global-auto-revert-mode`) to watch it grow. `claude` must be on `PATH` (dualtap says so and records without a summary otherwise); it runs without hooks or session files, with only the Read tool. Each update costs one `claude -p` call (about 6 s and a few cents with Sonnet); use `--no-summary` to turn it off.
+
+`dualtap summarize` makes the same file on its own — for a recording started with `--no-summary` (it follows the running `record --live` and stops with it; `--every`, `--model`, `--claude`), or for a finished transcript (`dualtap summarize <name>.transcript.jsonl --once`). It refuses to follow a recording that is already summarizing itself, so the two never write the same file.
 
 To ask questions, start Claude Code through dualtap in another pane:
 
