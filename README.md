@@ -17,8 +17,38 @@ Good for capturing meetings and interviews, podcast or remote-guest recordings, 
 ## Requirements
 
 - macOS 14.4 or newer (system audio uses the Core Audio process-tap API). `--live` needs macOS 26 or newer and a build with the macOS 26 SDK.
-- Swift toolchain (Xcode or the Swift command-line tools) to build.
+- Swift toolchain (Xcode or the Swift command-line tools) to build from source.
 - `afconvert` — ships with macOS.
+- For the running summary: [Claude Code](https://claude.com/claude-code) (`claude` on `PATH`, signed in).
+
+## Install
+
+Download the signed universal binary (Apple silicon and Intel) from [Releases](https://github.com/yhiraki/dualtap/releases). Release binaries are built with the macOS 26 SDK, so `--live` works on macOS 26 and later; on macOS 14.4–15 everything else works and `--live` says it needs macOS 26.
+
+```sh
+V=v0.2.0
+curl -fsSL "https://github.com/yhiraki/dualtap/releases/download/$V/dualtap-$V-macos-universal.tar.gz" | tar -xz
+install -m755 dualtap ~/.local/bin/dualtap     # or anywhere on your PATH
+dualtap --version
+```
+
+Or `brew install yhiraki/tap/dualtap`.
+
+To ask Claude Code about a meeting in progress, also install the skill (see [below](#running-summary-and-questions-during-a-meeting)):
+
+```sh
+mkdir -p ~/.claude/skills/dualtap-meeting
+curl -fsSL "https://raw.githubusercontent.com/yhiraki/dualtap/$V/contrib/claude-code/skills/dualtap-meeting/SKILL.md" \
+  -o ~/.claude/skills/dualtap-meeting/SKILL.md
+```
+
+### First meeting
+
+```sh
+dualtap record --live --screen -o ~/meetings/weekly   # Ctrl+C to stop
+```
+
+Open `~/meetings/weekly.summary.org` in Emacs (`M-x auto-revert-mode`) to watch the summary grow, and run `dualtap claude` in another pane to ask questions. The first run asks for the Microphone, Audio recording and Screen recording permissions for your terminal, and downloads the on-device speech model for the locale.
 
 ## Build
 
