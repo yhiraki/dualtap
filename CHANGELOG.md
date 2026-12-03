@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transcript`: print the live transcript as `[mm:ss 自分|相手] text`
   (`--since`, `--tail`), plus a Claude Code skill (`contrib/claude-code/skills/
   dualtap-meeting`) for asking questions about the meeting in progress.
+- `claude`: start an interactive Claude Code whose every message carries the
+  transcript lines (speech and screen) finalized since the previous message,
+  through a `UserPromptSubmit` hook (`claude-hook`) passed with `--settings`.
 - `record --screen` (`--screen-app`, `--screen-full`, `--screen-every`): capture the
   meeting window every 3 s with ScreenCaptureKit, keep frames whose difference
   hash changed and then settled, save them under `<name>.screens/`, OCR them with

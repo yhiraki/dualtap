@@ -54,6 +54,7 @@ dualtap record --screen               # …and keep changed meeting-window frame
 dualtap monitor                       # live meter for a recording running elsewhere
 dualtap summarize                     # keep <name>.summary.org updated with claude -p during record --live
 dualtap transcript --since 10m        # print the live transcript (for questions in Claude Code)
+dualtap claude                        # Claude Code that receives the live transcript with every message
 dualtap devices                       # list input devices (for --mic-device)
 dualtap menubar                       # menu bar indicator (run in the background)
 ```
@@ -120,7 +121,16 @@ dualtap summarize            # follows the running record --live; stops when it 
 
 Every 3 minutes (`--every`), it sends the previous summary plus only the utterances finalized since then to `claude -p` (Claude Code's non-interactive mode, model `sonnet` by default) and rewrites `<name>.summary.org` next to the transcript, with four sections: 要点 / 決まったこと / 宿題 / 未決の問い. Nothing is sent when there is nothing new, and a final update runs when the recording ends. Open the file in Emacs with `M-x auto-revert-mode` (or `global-auto-revert-mode`) to watch it update. The summarizer runs `claude` without hooks or session files, with only the Read tool.
 
-To ask questions, use Claude Code in another pane. `dualtap transcript` prints the live transcript as `[mm:ss 自分|相手] text` lines (`--since 10m`, `--tail N`, or a path for a finished meeting). The skill in `contrib/claude-code/skills/dualtap-meeting` tells Claude Code how to use it; install it with:
+To ask questions, start Claude Code through dualtap in another pane:
+
+```sh
+dualtap claude               # follows the running record --live (or pass <name>.transcript.jsonl)
+dualtap claude -- --model sonnet   # options after -- go to claude
+```
+
+This is the normal interactive Claude Code, started with a `UserPromptSubmit` hook (passed with `--settings`, so your own settings are untouched) and a short system prompt. Every message you send carries the utterances and screen changes finalized since your previous message, so you can just ask 「今決まったことは」 or 「ここまでを要約して」. Nothing is sent while you are not asking, so an idle session costs nothing. The hook keeps a cursor per Claude Code session in `~/Library/Caches/dualtap/claude/`.
+
+Without `dualtap claude`, any Claude Code can read the transcript itself. `dualtap transcript` prints the live transcript as `[mm:ss 自分|相手] text` lines (`--since 10m`, `--tail N`, or a path for a finished meeting). The skill in `contrib/claude-code/skills/dualtap-meeting` tells Claude Code how to use it; install it with:
 
 ```sh
 ln -s "$PWD/contrib/claude-code/skills/dualtap-meeting" ~/.claude/skills/dualtap-meeting

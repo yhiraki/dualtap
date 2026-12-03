@@ -5,6 +5,7 @@
 //   dualtap monitor                     live meter for an in-progress recording
 //   dualtap summarize [transcript]      keep an org summary of a live transcript (claude -p)
 //   dualtap transcript [transcript]     print a live transcript (for Claude Code questions)
+//   dualtap claude [transcript]         Claude Code that receives the live transcript
 //   dualtap devices                     list input devices
 //   dualtap menubar                     menu bar recording indicator
 //   dualtap --help | --version
@@ -21,6 +22,7 @@ func usage() {
       dualtap monitor
       dualtap summarize [options] [transcript.jsonl]
       dualtap transcript [--since DUR] [--tail N] [transcript.jsonl]
+      dualtap claude [transcript.jsonl] [-- claude options]
       dualtap devices
       dualtap menubar
 
@@ -55,6 +57,10 @@ func usage() {
           --model NAME         model for claude -p (default sonnet; "default" = claude's own)
           --claude CMD         claude executable (default claude on PATH)
           --title NAME         meeting title in the summary
+
+    claude: start Claude Code that gets the live transcript. Each message you send carries the
+    utterances (and screen changes) finalized since your previous message. Without a path it
+    follows the running `record --live`. --dry-run prints the command (JSON array) instead.
 
     transcript options (without a path, reads the running `record --live`):
           --since DUR          only the last DUR of the meeting (e.g. 10m)
@@ -148,6 +154,8 @@ case "record": cmdRecord(parseRecord(Array(argv.dropFirst())))
 case "monitor": cmdMonitor()
 case "summarize": cmdSummarize(parseSummarize(Array(argv.dropFirst())))
 case "transcript": cmdTranscript(Array(argv.dropFirst()))
+case "claude": cmdClaude(Array(argv.dropFirst()))
+case "claude-hook": cmdClaudeHook(Array(argv.dropFirst()))
 case "devices": cmdDevices()
 case "menubar": cmdMenubar()
 case "--version", "-v": print(version)

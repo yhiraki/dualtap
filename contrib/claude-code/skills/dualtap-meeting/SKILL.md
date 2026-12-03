@@ -7,6 +7,8 @@ description: Answer questions about the meeting that is being recorded right now
 
 `dualtap record --live` appends every finalized utterance to `<name>.transcript.jsonl` while the meeting runs, and `dualtap summarize` (if started) keeps `<name>.summary.org` up to date. Answer from those files; never guess what was said.
 
+If the session was started with `dualtap claude`, new lines already arrive with each user message as `[dualtap: 会議の文字起こし …]`; read the file only for earlier parts.
+
 ## Read the transcript
 
 1. Print it with the dualtap CLI (it finds the running recording through `~/Library/Caches/dualtap/state.json`):
