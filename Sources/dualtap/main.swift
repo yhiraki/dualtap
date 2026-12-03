@@ -42,6 +42,11 @@ func usage() {
           --live               transcribe mic (self) and system audio (other) while recording;
                                finalized utterances → <output>.transcript.jsonl (macOS 26+)
           --live-locale ID     speech locale for --live (default ja_JP)
+          --screen             with --live: shoot the meeting window every 3s, keep changed
+                               frames in <output>.screens/ and add their OCR to the transcript
+          --screen-app NAME    window to shoot: app name, bundle id or title (implies --screen)
+          --screen-full        shoot the whole main display instead (implies --screen)
+          --screen-every DUR   capture interval (default 3s)
 
     summarize options (without a path, follows the running `record --live` and stops with it):
       -o, --output PATH        org file (default <name>.summary.org next to the transcript)
@@ -101,6 +106,12 @@ func parseRecord(_ args: [String]) -> RecordOptions {
         case "--stop-at": stopAtStr = next(a)
         case "--live": o.live = true
         case "--live-locale": o.liveLocale = next(a); o.live = true
+        case "--screen": o.screen = true; o.live = true
+        case "--screen-app": o.screenApp = next(a); o.screen = true; o.live = true
+        case "--screen-full": o.screenFull = true; o.screen = true; o.live = true
+        case "--screen-every":
+            guard let d = parseDuration(next(a)), d >= 1 else { logErr("bad --screen-every (e.g. 3s)"); exit(2) }
+            o.screenEvery = d; o.screen = true; o.live = true
         default:
             if a.hasPrefix("-") { logErr("unknown option: \(a)"); exit(2) }
             o.output = a // trailing positional output

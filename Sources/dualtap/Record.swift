@@ -17,6 +17,10 @@ struct RecordOptions {
     var stopAt: Date?            // auto-stop at this wall-clock moment
     var live = false             // transcribe while recording → <output>.transcript.jsonl
     var liveLocale = "ja_JP"     // SpeechTranscriber locale for --live
+    var screen = false           // with --live: keep changed meeting-screen frames + OCR
+    var screenApp: String?       // window to shoot (app name / bundle id / title); nil = auto
+    var screenFull = false       // shoot the whole main display instead of a window
+    var screenEvery: TimeInterval = 3
 }
 
 // Flag is a lock-guarded stop flag set from a signal handler and polled by the meter loop.
@@ -118,6 +122,13 @@ func cmdRecord(_ o: RecordOptions) {
         exit(1)
     }
 
+    var screen: ScreenTap?
+    if o.screen, let l = live {
+        let st = ScreenTap(transcriptPath: l.path, writer: l.writer, recordingStart: recStart,
+                           every: o.screenEvery, prefer: o.screenApp, fullScreen: o.screenFull)
+        do { try st.start(); screen = st } catch { logErr("screen: cannot start: \(error)") }
+    }
+
     var deadline: Date?
     if let dur = o.duration { deadline = recStart.addingTimeInterval(dur) }
     if let sa = o.stopAt { deadline = deadline.map { min($0, sa) } ?? sa }
@@ -140,6 +151,7 @@ func cmdRecord(_ o: RecordOptions) {
 
     mic?.stop()
     sys?.stop()
+    screen?.stop()
     if let l = live {
         // Finalize before clearing state.json: `summarize` takes the cleared state as the
         // signal that the transcript is complete.

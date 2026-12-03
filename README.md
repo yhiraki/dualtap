@@ -50,6 +50,7 @@ dualtap record --start-at 14:00       # wait until 14:00, then start recording
 dualtap record --duration 45m         # auto-stop 45 minutes after it starts
 dualtap record --start-at 14:00 --stop-at 15:00   # scheduled meeting capture
 dualtap record --live                 # also transcribe as you go → ./dualtap-<timestamp>.transcript.jsonl
+dualtap record --screen               # …and keep changed meeting-window frames + OCR in the transcript
 dualtap monitor                       # live meter for a recording running elsewhere
 dualtap summarize                     # keep <name>.summary.org updated with claude -p during record --live
 dualtap transcript --since 10m        # print the live transcript (for questions in Claude Code)
@@ -91,6 +92,23 @@ While `record` runs in a terminal, it shows a live meter inline. Press `Ctrl+C` 
 - `start` / `end`: seconds since the recording started (`started_at` in `state.json`); `at` is the wall-clock time of `start`.
 - Only finalized text is written; in-progress text is shown in the terminal meter only. An utterance is finalized at a pause, so long uninterrupted speech appears in one line after a delay.
 - The file is appended as the meeting goes, so other tools can tail it while recording (`state.json` has its path under `transcript`). The combined audio file is still written on stop.
+
+### Meeting screen capture
+
+`record --screen` (implies `--live`) also shoots the meeting window every 3 seconds with ScreenCaptureKit: a Zoom / Teams / Webex window in a call, or a browser tab whose title names Meet, Zoom, Teams or Webex. `--screen-app NAME` picks a window by app name, bundle id or title instead, and `--screen-full` shoots the whole main display. A frame is kept only when it differs from the last kept one (a 32×32 difference hash) and then stays the same for one more shot, so new slides and pages are kept while moving video is not; very small edits (a few characters) are not detected. Kept frames go to `<name>.screens/<hh-mm-ss>.jpg` (long edge ≤ 1600 px), are read with on-device OCR (Vision, Japanese and English), and are added to the transcript as:
+
+```json
+{"app":"zoom.us","at":"…","end":754.2,"image":"<name>.screens/00-12-34.jpg","kind":"screen","start":754.2,"text":"<OCR>"}
+```
+
+The terminal needs the Screen Recording permission; if it is missing, dualtap says so and keeps recording audio. `summarize` sends the images of screens that changed since the previous update (at most 8, spread over the interval) to Claude with the transcript, so figures and tables shared on screen make it into the summary — note that this sends those images to Anthropic.
+
+| Option | Default | Description |
+|---|---|---|
+| `--screen` | off | Capture the meeting window (implies `--live`) |
+| `--screen-app NAME` | auto | Window to capture: app name, bundle id or title |
+| `--screen-full` | off | Capture the whole main display instead |
+| `--screen-every DUR` | `3s` | Capture interval |
 
 ### Running summary and questions during a meeting
 

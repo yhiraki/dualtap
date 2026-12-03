@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transcript`: print the live transcript as `[mm:ss 自分|相手] text`
   (`--since`, `--tail`), plus a Claude Code skill (`contrib/claude-code/skills/
   dualtap-meeting`) for asking questions about the meeting in progress.
+- `record --screen` (`--screen-app`, `--screen-full`, `--screen-every`): capture the
+  meeting window every 3 s with ScreenCaptureKit, keep frames whose difference
+  hash changed and then settled, save them under `<name>.screens/`, OCR them with
+  Vision and append `kind: screen` lines to the transcript. `summarize` sends
+  the changed screens' images to Claude with each update (at most 8), and
+  `transcript` shows them as `[mm:ss 画面]` lines.
 ### Changed
 - With `--live`, `state.json` is cleared only after the last utterances are
   written, so followers (`summarize`) see the complete transcript.

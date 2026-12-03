@@ -81,8 +81,11 @@ public final class TranscriptWriter: @unchecked Sendable {
 
     deinit { try? handle.close() }
 
-    public func append(_ line: TranscriptLine) throws {
-        let data = Data((try line.jsonLine() + "\n").utf8)
+    public func append(_ line: TranscriptLine) throws { try appendRaw(line.jsonLine()) }
+
+    // appendRaw writes one already-encoded JSON object (no newline) as a line.
+    public func appendRaw(_ json: String) throws {
+        let data = Data((json + "\n").utf8)
         lock.lock(); defer { lock.unlock() }
         try handle.seekToEnd()
         try handle.write(contentsOf: data)

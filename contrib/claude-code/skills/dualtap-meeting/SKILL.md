@@ -16,6 +16,10 @@ description: Answer questions about the meeting that is being recorded right now
    Output lines look like `[12:34 相手] …`: elapsed time since the recording started, then the speaker.
 2. If the running summary exists next to the transcript (`<name>.summary.org`), read it for the big picture, but quote the transcript for specifics.
 
+## Shared screens
+
+If the recording runs with `--screen`, lines like `[12:30 画面] (画像 <name>.screens/00-12-30.jpg) …` mark moments when the shared screen changed, followed by the text read from it (OCR, may contain errors). For questions about slides, figures or numbers on screen, open the image with Read (the path is relative to the transcript's folder) rather than trusting the OCR text. Images are kept only for frames where the screen changed and stayed.
+
 ## Speakers
 
 - `自分` = the user (the person recording, from the microphone).

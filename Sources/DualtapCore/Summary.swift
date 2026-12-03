@@ -10,12 +10,13 @@ import Foundation
 // TranscriptEvent is one line of transcript.jsonl that the summarizer understands.
 public enum TranscriptEvent: Equatable, Sendable {
     case speech(TranscriptLine)
+    case screen(ScreenLine)
 
     public var start: Double {
-        switch self { case .speech(let l): return l.start }
+        switch self { case .speech(let l): return l.start; case .screen(let l): return l.start }
     }
     public var end: Double {
-        switch self { case .speech(let l): return l.end }
+        switch self { case .speech(let l): return l.end; case .screen(let l): return l.end }
     }
 }
 
@@ -25,6 +26,7 @@ public func decodeTranscriptEvent(_ data: Data) -> TranscriptEvent? {
     guard let k = try? JSONDecoder().decode(Kind.self, from: data) else { return nil }
     switch k.kind {
     case "speech": return (try? JSONDecoder().decode(TranscriptLine.self, from: data)).map(TranscriptEvent.speech)
+    case "screen": return (try? JSONDecoder().decode(ScreenLine.self, from: data)).map(TranscriptEvent.screen)
     default: return nil
     }
 }
@@ -59,6 +61,10 @@ public func formatEvent(_ e: TranscriptEvent) -> String {
     case .speech(let l):
         let who = l.source == .mic ? "自分" : "相手"
         return "[\(formatClock(l.start)) \(who)] \(l.text)"
+    case .screen(let l):
+        let ocr = l.text.replacingOccurrences(of: "\n", with: " / ")
+        let cut = ocr.count > 300 ? String(ocr.prefix(300)) + "…" : ocr
+        return "[\(formatClock(l.start)) 画面] (画像 \(l.image)) \(cut)"
     }
 }
 
@@ -74,13 +80,15 @@ public func selectRecent(_ events: [TranscriptEvent], seconds: Double) -> [Trans
 public let summarySections = ["要点", "決まったこと", "宿題", "未決の問い"]
 
 // buildSummaryPrompt asks for an updated org body from the previous summary and new utterances.
-public func buildSummaryPrompt(title: String, previous: String?, newEvents: [TranscriptEvent]) -> String {
+public func buildSummaryPrompt(title: String, previous: String?, newEvents: [TranscriptEvent],
+                               images: [String] = []) -> String {
     var p = """
     あなたは会議の書記です。進行中の会議「\(title)」の要約を更新してください。
 
     入力の説明:
     - 「前回の要約」は、これまでの発言をまとめた org-mode の本文です（初回は無し）。
     - 「新しい発言」は、前回の要約の後に確定した文字起こしです。[経過時間 話者] の形で、「自分」は録音している本人、「相手」はほかの参加者です（相手どうしは区別されていません）。
+    - [経過時間 画面] の行は、会議中に画面が変わったときの記録で、画像のファイルと、画面から読み取った文字（誤りを含む）です。
     - 文字起こしは音声認識なので、誤認識を含みます。文脈から明らかな誤りだけを直し、確信が無い語はそのまま残してください。
 
     出力のきまり:
@@ -95,6 +103,11 @@ public func buildSummaryPrompt(title: String, previous: String?, newEvents: [Tra
     p += (previous?.isEmpty == false ? previous! : "（無し）") + "\n\n"
     p += "# 新しい発言\n"
     p += newEvents.map(formatEvent).joined(separator: "\n") + "\n"
+    if !images.isEmpty {
+        p += "\n# 画面の画像\n"
+        p += "前回の要約の後に変わった会議の画面です。Read ツールで画像を開き、資料の内容（図、表、グラフを含む）を発言と合わせて要約に反映してください。画面にしか無い内容は「（画面）」と書き添えてください。\n"
+        p += images.map { "- " + $0 }.joined(separator: "\n") + "\n"
+    }
     return p
 }
 
@@ -172,6 +185,7 @@ public struct SummaryUpdater {
     public let orgPath: String
     public let statePath: String
     public let title: String
+    public var maxImagesPerUpdate = 8 // changed screens sent per update (cost bound)
 
     public init(transcriptPath: String, orgPath: String? = nil, title: String) {
         let p = summaryPaths(forTranscript: transcriptPath)
@@ -194,7 +208,13 @@ public struct SummaryUpdater {
             if next != state.offset { state.offset = next; try save(state) } // skipped unknown lines
             return .noNewUtterances
         }
-        let prompt = buildSummaryPrompt(title: title, previous: state.body, newEvents: events)
+        let dir = (transcriptPath as NSString).deletingLastPathComponent
+        let images = pickEvenly(events.compactMap { e -> String? in
+            guard case .screen(let l) = e, !l.image.isEmpty else { return nil }
+            let abs = l.image.hasPrefix("/") ? l.image : (dir as NSString).appendingPathComponent(l.image)
+            return FileManager.default.fileExists(atPath: abs) ? abs : nil
+        }, max: maxImagesPerUpdate)
+        let prompt = buildSummaryPrompt(title: title, previous: state.body, newEvents: events, images: images)
         let body = normalizeSummaryBody(try ask(prompt))
         guard !body.isEmpty else { throw SummaryError("the model returned an empty summary") }
         state.offset = next

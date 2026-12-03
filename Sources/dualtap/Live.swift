@@ -9,7 +9,7 @@ import Foundation
 // Its API is synchronous so cmdRecord's plain control flow stays as it is.
 final class LiveSession {
     let path: String
-    private let writer: TranscriptWriter
+    let writer: TranscriptWriter
     private var engines: [TranscriptSource: AnyObject] = [:]
 
     private init(path: String, writer: TranscriptWriter) {
