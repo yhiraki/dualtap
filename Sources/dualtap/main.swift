@@ -35,6 +35,7 @@ func usage() {
           --start-at TIME      wait until wall-clock TIME to start (HH:mm[:ss])
           --duration DUR       auto-stop DUR after recording starts (alias --for)
           --stop-at TIME       auto-stop at wall-clock TIME (HH:mm[:ss])
+          --force              record even if another recording is already running
     """)
 }
 
@@ -80,6 +81,7 @@ func parseRecord(_ args: [String]) -> RecordOptions {
             guard let d = parseDuration(next(a)) else { logErr("bad --duration (e.g. 30s, 45m, 1h)"); exit(2) }
             o.duration = d
         case "--stop-at": stopAtStr = next(a)
+        case "--force": o.force = true
         default:
             if a.hasPrefix("-") { logErr("unknown option: \(a)"); exit(2) }
             o.output = a // trailing positional output

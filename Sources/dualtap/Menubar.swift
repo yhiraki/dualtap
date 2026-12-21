@@ -1,20 +1,8 @@
 // Menubar.swift — menu bar indicator reading state.json and the .level files.
 // 🔴 recording with live audio / ⚠️ recording but no audio / ⚪︎ idle
 import AppKit
+import DualtapCore
 import Foundation
-
-// audioFresh is true if either .level file was updated within the last 3 seconds.
-private func audioFresh(_ dir: String) -> Bool {
-    let fm = FileManager.default
-    for f in ["mic.wav.level", "sys.wav.level"] {
-        if let attr = try? fm.attributesOfItem(atPath: dir + "/" + f),
-           let m = attr[.modificationDate] as? Date,
-           Date().timeIntervalSince(m) < 3 {
-            return true
-        }
-    }
-    return false
-}
 
 final class MenubarController: NSObject {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -38,7 +26,7 @@ final class MenubarController: NSObject {
         guard let menu = item.menu else { return }
         menu.removeAllItems()
         if let rec = loadState() {
-            if audioFresh(rec.dir) {
+            if levelsFresh(rec.dir) {
                 item.button?.title = "🔴 " + trunc(rec.title)
                 menu.addItem(NSMenuItem(title: "🔴 recording: " + rec.title, action: nil, keyEquivalent: ""))
             } else {

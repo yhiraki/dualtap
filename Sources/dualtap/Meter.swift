@@ -1,5 +1,6 @@
 // Meter.swift — terminal live meter. It watches each <wav>.level file (updated every
 // 0.2s with the current RMS) rather than process liveness, so silence shows up.
+import DualtapCore
 import Foundation
 
 // readLevel reads <wav>.level and returns (RMS, age, valid).
@@ -56,17 +57,17 @@ func meterFrame(_ rec: RecState?, header: String) -> String {
 
 // runMeter draws the meter until shouldStop returns true.
 func runMeter(header: String, frameRec: @escaping () -> RecState?, shouldStop: @escaping () -> Bool) {
-    print("\u{1b}[?25l", terminator: "") // hide cursor
+    writeOut(1, "\u{1b}[?25l") // hide cursor
     while !shouldStop() {
-        FileHandle.standardOutput.write(meterFrame(frameRec(), header: header).data(using: .utf8)!)
+        writeOut(1, meterFrame(frameRec(), header: header))
         Thread.sleep(forTimeInterval: 0.15)
     }
-    print("\u{1b}[?25h", terminator: "") // show cursor
+    writeOut(1, "\u{1b}[?25h") // show cursor
 }
 
 // cmdMonitor watches state.json and renders until interrupted.
 func cmdMonitor() {
     let flag = installSignalStop()
     runMeter(header: "monitor   (Ctrl+C to quit)", frameRec: { loadState() }, shouldStop: { flag.get() })
-    print("\u{1b}[?25h")
+    writeOut(1, "\u{1b}[?25h\n")
 }

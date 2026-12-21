@@ -73,6 +73,7 @@ While `record` runs in a terminal, it shows a live meter inline. Press `Ctrl+C` 
 | `--start-at TIME` | off | Wait until wall-clock `TIME` (`HH:mm[:ss]`) to start |
 | `--duration DUR` | off | Auto-stop `DUR` after recording starts (alias `--for`) |
 | `--stop-at TIME` | off | Auto-stop at wall-clock `TIME` (`HH:mm[:ss]`) |
+| `--force` | off | Start even if another recording is already running (by default `record` refuses) |
 
 ## How it works
 

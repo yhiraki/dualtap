@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- `record` refuses to start while another recording is running, instead of
+  overwriting `state.json` and hiding the earlier recording from `menubar` /
+  `monitor`. Pass `--force` to start anyway. A stale `state.json` (its process
+  is gone or the pid was reused) is ignored. `state.json` now records the pid
+  and its start time, and a recording only removes `state.json` if it owns it.
+- `record` now also stops and saves on `SIGHUP` (closing the terminal or pane),
+  so the tracks are combined instead of being left in staging. Writes to a
+  terminal that has gone away no longer crash the process.
 
 ## [0.1.4] - 2026-07-09
 ### Fixed

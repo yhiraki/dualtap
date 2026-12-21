@@ -15,27 +15,35 @@ struct RecordOptions {
     var startAt: Date?           // wait until this moment before recording (nil = start now)
     var duration: TimeInterval?  // auto-stop this long after recording starts
     var stopAt: Date?            // auto-stop at this wall-clock moment
+    var force = false            // record even if another recording is running
 }
 
 // Flag is a lock-guarded stop flag set from a signal handler and polled by the meter loop.
+// It also remembers whether the stop came from SIGHUP (the terminal went away), so the
+// caller can stop drawing to a terminal that no longer exists.
 final class Flag {
     private let lock = NSLock()
     private var v = false
-    func set() { lock.lock(); v = true; lock.unlock() }
+    private var hup = false
+    func set(_ sig: Int32 = SIGINT) {
+        lock.lock(); v = true; if sig == SIGHUP { hup = true }; lock.unlock()
+    }
     func get() -> Bool { lock.lock(); defer { lock.unlock() }; return v }
+    func hungUp() -> Bool { lock.lock(); defer { lock.unlock() }; return hup }
 }
 
 private var signalSources: [DispatchSourceSignal] = []
 
-// installSignalStop traps SIGINT/SIGTERM on a background queue so the flag flips
-// even while the main thread is blocked drawing the meter.
-func installSignalStop() -> Flag {
+// installSignalStop traps the given signals (SIGINT/SIGTERM by default) on a background
+// queue so the flag flips even while the main thread is blocked drawing the meter.
+// record also passes SIGHUP so closing the terminal stops and saves the recording.
+func installSignalStop(_ signals: [Int32] = [SIGINT, SIGTERM]) -> Flag {
     let flag = Flag()
     let q = DispatchQueue(label: "dualtap.signal")
-    for s in [SIGINT, SIGTERM] {
+    for s in signals {
         signal(s, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: s, queue: q)
-        src.setEventHandler { flag.set() }
+        src.setEventHandler { flag.set(s) }
         src.resume()
         signalSources.append(src)
     }
@@ -48,7 +56,14 @@ func cmdRecord(_ o: RecordOptions) {
         exit(2)
     }
 
-    let flag = installSignalStop()
+    ignoreSIGPIPE()
+    let flag = installSignalStop([SIGINT, SIGTERM, SIGHUP])
+
+    // Refuse to start (or to begin waiting for --start-at/--delay) while another
+    // recording is running; it would overwrite state.json and vanish from the menu bar.
+    if !o.force, let other = runningRecording(noteStale: true) {
+        refuseSecondRecording(other)
+    }
 
     if let startAt = o.startAt {
         waitToStart(until: startAt, flag: flag)
@@ -90,7 +105,16 @@ func cmdRecord(_ o: RecordOptions) {
     if let dur = o.duration { deadline = recStart.addingTimeInterval(dur) }
     if let sa = o.stopAt { deadline = deadline.map { min($0, sa) } ?? sa }
 
-    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline))
+    // Check again right before claiming state.json: another recording may have started
+    // while we were waiting for --start-at/--delay or starting the taps.
+    if !o.force, let other = runningRecording(noteStale: false) {
+        mic?.stop(); sys?.stop()
+        try? FileManager.default.removeItem(atPath: dir)
+        refuseSecondRecording(other)
+    }
+
+    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline,
+                       pid: getpid(), pidStartTime: selfStartTime()))
 
     // reached is true when the user interrupts or the auto-stop deadline passes.
     let reached: () -> Bool = { flag.get() || (deadline.map { Date() >= $0 } ?? false) }
@@ -99,15 +123,16 @@ func cmdRecord(_ o: RecordOptions) {
         let hdr = deadline == nil ? "record   (Ctrl+C to stop and save)"
                                   : "record   (Ctrl+C to stop; auto-stops at deadline)"
         runMeter(header: hdr, frameRec: { loadState() }, shouldStop: reached)
-        print("\u{1b}[?25h")
+        if !flag.hungUp() { writeOut(1, "\u{1b}[?25h\n") }
     } else {
-        logErr("recording... send SIGINT/SIGTERM to stop")
+        logErr("recording... send SIGINT/SIGTERM/SIGHUP to stop")
         while !reached() { Thread.sleep(forTimeInterval: 0.2) }
     }
 
+    if flag.hungUp() { logErr("terminal hung up (SIGHUP): stopping and saving") }
     mic?.stop()
     sys?.stop()
-    saveState(nil)
+    clearStateIfOwned()
 
     let hasMic = !o.noMic && FileManager.default.fileExists(atPath: dir + "/mic.wav")
     let hasSys = !o.noSystem && FileManager.default.fileExists(atPath: dir + "/sys.wav")
@@ -132,6 +157,30 @@ func cmdRecord(_ o: RecordOptions) {
     if let cmd = o.exec {
         runExec(cmd, output: output)
     }
+}
+
+// runningRecording returns the state of another recording that is still alive, or nil.
+// A stale state.json (its process is gone, or the pid now belongs to something else)
+// is ignored and will be overwritten; with noteStale a one-line note says so.
+private func runningRecording(noteStale: Bool) -> RecState? {
+    guard let s = loadState(), s.pid != getpid() else { return nil }
+    switch stateVerdict(s) {
+    case .running:
+        return s
+    case .dead, .reused:
+        if noteStale {
+            let who = s.pid.map { "pid \($0)" } ?? "an older dualtap"
+            logErr("note: ignoring stale state.json (\(who) is no longer recording; leftover tracks may remain in \(s.dir))")
+        }
+        return nil
+    }
+}
+
+private func refuseSecondRecording(_ s: RecState) -> Never {
+    let f = DateFormatter(); f.dateFormat = "HH:mm"
+    let who = s.pid.map { "pid \($0), " } ?? ""
+    logErr("another recording is running (\(who)started \(f.string(from: s.startedAt)), dir \(s.dir)). Stop it first, or pass --force")
+    exit(1)
 }
 
 // runExec runs a post-processing command after the recording is saved. The command
@@ -173,11 +222,11 @@ private func waitToStart(until: Date, flag: Flag) {
             let r = Int(remain.rounded(.up))
             let line = String(format: "\rdualtap: waiting to start — %02d:%02d until %@ (Ctrl+C to cancel)\u{1b}[K",
                               r / 60, r % 60, f.string(from: until) as NSString)
-            FileHandle.standardError.write(line.data(using: .utf8)!)
+            writeOut(2, line)
         }
         Thread.sleep(forTimeInterval: 0.2)
     }
-    if tty { FileHandle.standardError.write("\r\u{1b}[K".data(using: .utf8)!) }
+    if tty && !flag.hungUp() { writeOut(2, "\r\u{1b}[K") }
 }
 
 // waitSettle waits until the WAV files stop growing so the stopped taps can finalize.
