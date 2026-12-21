@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `record` now also stops and saves on `SIGHUP` (closing the terminal or pane),
   so the tracks are combined instead of being left in staging. Writes to a
   terminal that has gone away no longer crash the process.
+- `afconvert` is started in its own process group, so closing the terminal
+  while tracks are being combined no longer kills it and leaves staging behind.
+- Two recordings started in the same second no longer share a staging
+  directory (the second gets a `_2` suffix), and the "another recording is
+  running" check and the `state.json` write are done under a lock file.
 
 ## [0.1.4] - 2026-07-09
 ### Fixed

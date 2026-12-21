@@ -113,17 +113,92 @@ func stateVerdict(_ s: RecState) -> OwnerVerdict {
 }
 
 // runAfconvert runs the system afconvert synchronously; non-zero exit throws with its output.
+// It is spawned in its own process group: Foundation's Process would put it in our
+// (foreground) group with default signal handling, so closing the terminal during
+// combine would SIGHUP afconvert, fail the combine and leave the staging dir behind.
 func runAfconvert(_ args: [String]) throws {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: Paths.afconvert)
-    p.arguments = args
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = pipe
-    try p.run()
-    let out = pipe.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    if p.terminationStatus != 0 {
-        throw DTError.afconvert(args, String(data: out, encoding: .utf8) ?? "")
+    let (status, out) = try spawnCapture(Paths.afconvert, args)
+    if status != 0 {
+        throw DTError.afconvert(args, out)
     }
+}
+
+// spawnCapture runs path with args via posix_spawn in a new process group, captures
+// stdout+stderr together, and returns (exit status, output). Terminal-generated
+// SIGHUP/SIGINT go to the foreground group only, so they don't reach the child.
+func spawnCapture(_ path: String, _ args: [String]) throws -> (Int32, String) {
+    var fds: [Int32] = [0, 0]
+    guard pipe(&fds) == 0 else { throw DTError.msg("pipe: \(String(cString: strerror(errno)))") }
+    let (rd, wr) = (fds[0], fds[1])
+
+    var fa: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&fa)
+    defer { posix_spawn_file_actions_destroy(&fa) }
+    posix_spawn_file_actions_adddup2(&fa, wr, 1)
+    posix_spawn_file_actions_adddup2(&fa, wr, 2)
+    posix_spawn_file_actions_addclose(&fa, rd)
+    posix_spawn_file_actions_addclose(&fa, wr)
+
+    var attr: posix_spawnattr_t?
+    posix_spawnattr_init(&attr)
+    defer { posix_spawnattr_destroy(&attr) }
+    posix_spawnattr_setpgroup(&attr, 0) // 0 = new group led by the child
+    // Restore default signal handling in the child (we ignore INT/TERM/HUP ourselves).
+    var defs = sigset_t()
+    sigfillset(&defs)
+    posix_spawnattr_setsigdefault(&attr, &defs)
+    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF))
+
+    let argv: [UnsafeMutablePointer<CChar>?] = ([path] + args).map { strdup($0) } + [nil]
+    defer { argv.forEach { free($0) } }
+
+    var pid: pid_t = 0
+    let rc = posix_spawn(&pid, path, &fa, &attr, argv, environ)
+    close(wr)
+    guard rc == 0 else {
+        close(rd)
+        throw DTError.msg("spawn \(path): \(String(cString: strerror(rc)))")
+    }
+
+    var out = Data()
+    var buf = [UInt8](repeating: 0, count: 4096)
+    while true {
+        let n = buf.withUnsafeMutableBytes { read(rd, $0.baseAddress, $0.count) }
+        if n < 0 && errno == EINTR { continue }
+        if n <= 0 { break }
+        out.append(contentsOf: buf[0..<n])
+    }
+    close(rd)
+
+    var st: Int32 = 0
+    while waitpid(pid, &st, 0) < 0 && errno == EINTR {}
+    // WIFEXITED / WEXITSTATUS (macros not imported into Swift)
+    let status: Int32 = (st & 0x7f) == 0 ? (st >> 8) & 0xff : 128 + (st & 0x7f)
+    return (status, String(decoding: out, as: UTF8.self))
+}
+
+// withStateLock runs body while holding an exclusive flock on a lock file next to
+// state.json, so "is another recording running?" and "write state.json" happen as
+// one step across concurrent record processes. Held only briefly.
+func withStateLock<T>(_ body: () -> T) -> T {
+    try? FileManager.default.createDirectory(atPath: Paths.stateDir, withIntermediateDirectories: true)
+    let fd = open(Paths.stateDir + "/state.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
+    if fd >= 0 {
+        while flock(fd, LOCK_EX) < 0 && errno == EINTR {}
+    }
+    defer { if fd >= 0 { flock(fd, LOCK_UN); close(fd) } }
+    return body()
+}
+
+// makeStagingDir creates a fresh staging directory for timestamp ts. mkdir fails with
+// EEXIST if another recording started in the same second already took the name, in
+// which case the next suffixed name is tried.
+func makeStagingDir(ts: String) -> String? {
+    try? FileManager.default.createDirectory(atPath: Paths.stagingDir, withIntermediateDirectories: true)
+    for attempt in 0..<100 {
+        let dir = Paths.stagingDir + "/" + stagingDirName(timestamp: ts, attempt: attempt)
+        if mkdir(dir, 0o755) == 0 { return dir }
+        if errno != EEXIST { return nil }
+    }
+    return nil
 }

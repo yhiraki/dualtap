@@ -77,8 +77,10 @@ func cmdRecord(_ o: RecordOptions) {
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd_HHmmss"
         return f.string(from: Date())
     }()
-    let dir = Paths.stagingDir + "/" + ts
-    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    guard let dir = makeStagingDir(ts: ts) else {
+        logErr("failed to create a staging directory under \(Paths.stagingDir)")
+        exit(1)
+    }
 
     var sys: SysTap?
     var mic: MicTap?
@@ -106,15 +108,19 @@ func cmdRecord(_ o: RecordOptions) {
     if let sa = o.stopAt { deadline = deadline.map { min($0, sa) } ?? sa }
 
     // Check again right before claiming state.json: another recording may have started
-    // while we were waiting for --start-at/--delay or starting the taps.
-    if !o.force, let other = runningRecording(noteStale: false) {
+    // while we were waiting for --start-at/--delay or starting the taps. The check and
+    // the write happen under a lock so two records can't both pass the check.
+    let other: RecState? = withStateLock {
+        if !o.force, let other = runningRecording(noteStale: false) { return other }
+        saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline,
+                           pid: getpid(), pidStartTime: selfStartTime()))
+        return nil
+    }
+    if let other = other {
         mic?.stop(); sys?.stop()
-        try? FileManager.default.removeItem(atPath: dir)
+        try? FileManager.default.removeItem(atPath: dir) // our own dir: names are unique
         refuseSecondRecording(other)
     }
-
-    saveState(RecState(title: o.title, dir: dir, startedAt: recStart, stopAt: deadline,
-                       pid: getpid(), pidStartTime: selfStartTime()))
 
     // reached is true when the user interrupts or the auto-stop deadline passes.
     let reached: () -> Bool = { flag.get() || (deadline.map { Date() >= $0 } ?? false) }
